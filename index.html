@@ -193,6 +193,7 @@ function startPlayer() {
     }).catch(() => {});
   };
   poll(); timer = setInterval(poll, 3000);
+  document.addEventListener("visibilitychange", poll);   // 폰 화면을 다시 켜면 바로 받아 오기
 }
 
 // ---------- 들어가기 ----------
