@@ -95,9 +95,10 @@ const ITEMS = [
   "따뜻한 음료 들고 10분 산책"
 ];
 const CODE = "6789";
-// 감독 폰 → 플레이어 폰으로 공개 결과만 보내는 통로 (ntfy.sh 공개 알림 서버).
+// 감독 폰 → 플레이어 폰으로 공개 결과만 보내는 통로 (싸장님 구글 Apps Script 웹앱).
 // 숨긴 판 전체는 감독 폰에만 있고, 보내는 건 '공개된 칸'뿐이라 플레이어는 미리 볼 수 없다.
-const TOPIC = "https://ntfy.sh/bingo1226-1ygtsznlroeq";
+const API = "https://script.google.com/macros/s/AKfycbxmfGCra3ssXgJBeeIiRc5kPrqdT7MagE5a_dySV0uo2OKV-65INkVm2qQ30tfgbSVoaw/exec";   // Apps Script 웹앱 주소 (…/exec)
+const TOKEN = "bingo-6789";
 const $ = id => document.getElementById(id);
 const LINES = [];
 for (let i = 0; i < 4; i++) { LINES.push([0,1,2,3].map(j => i*4 + j)); LINES.push([0,1,2,3].map(j => j*4 + i)); }
@@ -154,7 +155,7 @@ function view() {   // 감독 상태에서 '공개된 것만' 뽑는다
 function saveAndSend() {
   localStorage.setItem(KEY, JSON.stringify(D));
   const msg = JSON.stringify({...view(), last: D.last, t: Date.now()});
-  fetch(TOPIC, {method: "POST", body: msg})
+  fetch(`${API}?token=${TOKEN}&set=${encodeURIComponent(msg)}`)
     .then(r => $("live").textContent = r.ok ? "플레이어 화면에 보냄 ✓" : "보내기 실패 — 인터넷 확인")
     .catch(() => $("live").textContent = "보내기 실패 — 인터넷 확인");
   render(view(), true);
@@ -174,7 +175,7 @@ function askUndo(i) {
 function undo(i) { delete D.tried[i]; D.last = null; saveAndSend(); closePop(); }
 
 // ---------- 플레이어 ----------
-let seenT = +(localStorage.getItem("bingo1226_seen") || 0), es = null;
+let seenT = +(localStorage.getItem("bingo1226_seen") || 0), timer = null;
 function onState(s, fresh) {
   render(s, false);
   if (fresh && s.last !== null && s.last !== undefined && s.t > seenT) showResult(s.last, s.tried[s.last]);
@@ -183,16 +184,15 @@ function onState(s, fresh) {
 function startPlayer() {
   render({open: {}, tried: {}}, false);
   $("live").textContent = "감독이 공개하면 여기에 바로 떠요";
-  // 마지막 상태 한 번 받아 오고, 그 뒤로는 실시간으로 듣는다
-  fetch(TOPIC + "/json?poll=1&since=all").then(r => r.text()).then(t => {
-    const lines = t.trim().split("\n").filter(Boolean).map(JSON.parse).filter(m => m.event === "message");
-    if (lines.length) onState(JSON.parse(lines[lines.length - 1].message), false);
-  }).catch(() => {});
-  es = new EventSource(TOPIC + "/sse");
-  es.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.event === "message") onState(JSON.parse(m.message), true);
+  // 처음 한 번 받아 오고, 그 뒤로는 3초마다 (화면이 켜져 있을 때만) 새 공개가 있는지 본다
+  let first = true;
+  const poll = () => {
+    if (document.hidden) return;
+    fetch(API + "?t=" + Date.now()).then(r => r.json()).then(s => {
+      if (s.open) { onState(s, !first); first = false; }
+    }).catch(() => {});
   };
+  poll(); timer = setInterval(poll, 3000);
 }
 
 // ---------- 들어가기 ----------
@@ -215,7 +215,7 @@ $("code").onkeyup = e => { if (e.key === "Enter" || $("code").value.length === 4
 $("player").onclick = () => enter("player");
 $("out").onclick = () => {
   localStorage.removeItem("bingo1226_role");
-  if (es) es.close();
+  if (timer) clearInterval(timer);
   location.reload();
 };
 // 시험 뒤 판 초기화: 주소 끝에 ?reset 을 붙여 한 번 열기 (감독 폰에서)
